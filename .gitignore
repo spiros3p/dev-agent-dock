@@ -1,0 +1,10 @@
+.env
+__pycache__/
+*.pyc
+# Real deploy keys/secrets never enter git; only the placeholder keeps the dir.
+secrets/*
+!secrets/.gitkeep
+# Host workspace content is the operator's project, not this repo's.
+workspace/*
+!workspace/.gitkeep
+.DS_Store

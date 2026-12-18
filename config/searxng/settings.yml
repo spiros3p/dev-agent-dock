@@ -1,0 +1,12 @@
+# SearXNG sidecar settings. Upstream defaults fill everything not said here.
+# Secret key and Valkey URL are NOT committed: the image's settings loader
+# overwrites them from SEARXNG_SECRET / SEARXNG_VALKEY_URL (compose env).
+use_default_settings: true
+
+server:
+  # Private instance behind the agents only; no limiter/bot machinery.
+  limiter: false
+
+search:
+  # Upstream default is html only. Agents (mcp-searxng) need json.
+  formats: [html, json]

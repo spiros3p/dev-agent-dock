@@ -1,0 +1,132 @@
+# DevAgentDock -- single compose file for the whole stack.
+# Conditionals: ENABLE_* (.env) switch agents inside the main container via
+# entrypoint/supervisord; COMPOSE_PROFILES (.env) switch the sidecar/helper
+# services below. Plain command: docker compose up -d --build
+name: devagentdock
+
+services:
+  devagentdock:
+    build:
+      context: .
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:-node:26-bookworm-slim}
+        OPENCODE_VERSION: ${OPENCODE_VERSION:-2.5.1}
+        CODE_SERVER_VERSION: ${CODE_SERVER_VERSION:-4.150.0}
+        GH_VERSION: ${GH_VERSION:-2.107.0}
+        DSH_VERSION: ${DSH_VERSION:-latest}
+        MCP_SEARXNG_VERSION: ${MCP_SEARXNG_VERSION:-2}
+    image: devagentdock:latest
+    container_name: devagentdock
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # Resource caps kept as reference only -- NOT enforced. Uncomment to cap.
+    # cpus: 8
+    # mem_limit: 6g
+    env_file: .env
+    environment:
+      # gh token precedence FETCH_GITHUB_TOKEN > GH_TOKEN > GITHUB_TOKEN,
+      # resolved here too: `docker exec` inherits Config.Env, not entrypoint
+      # exports. GITHUB_TOKEN is blanked in the container config so it never
+      # reaches a shell/agent as the copilot-mapped name (entrypoint also
+      # unsets it for supervisord children).
+      GH_TOKEN: ${FETCH_GITHUB_TOKEN:-${GH_TOKEN:-${GITHUB_TOKEN:-}}}
+      GITHUB_TOKEN: ""
+      # Passing the resolved toggles/profiles explicitly keeps one source of
+      # truth whether they came from .env or the shell environment.
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-searxng}
+      ENABLE_OPENCODE: ${ENABLE_OPENCODE:-true}
+      ENABLE_DSH: ${ENABLE_DSH:-false}
+      ENABLE_CODE_SERVER: ${ENABLE_CODE_SERVER:-false}
+    cap_drop: [ NET_ADMIN, NET_RAW, SYS_PTRACE ]
+    ports:
+      # Primary bind (BIND_IP required -- set your host LAN IP in .env) plus a
+      # loopback mirror of the same port for `tailscale serve` bare-port
+      # targets. BIND_IP must be a specific address: 127.0.0.1 or 0.0.0.0
+      # would duplicate the mirror binding and compose would reject it.
+      - "${BIND_IP:?Set BIND_IP in .env}:${DSH_PORT:-8700}:3080"
+      - "127.0.0.1:${DSH_PORT:-8700}:3080"
+      - "${BIND_IP:?Set BIND_IP in .env}:${OPENCODE_PORT:-8760}:4096"
+      - "127.0.0.1:${OPENCODE_PORT:-8760}:4096"
+      - "${BIND_IP:?Set BIND_IP in .env}:${CODE_SERVER_PORT:-8765}:8443"
+      - "127.0.0.1:${CODE_SERVER_PORT:-8765}:8443"
+    volumes:
+      - ./workspace:/workspace # project workspace (host-visible; clone here from host)
+      - ./secrets:/run/secrets:ro # optional github_deploy_key inside; absence is fine
+      - devagentdock_home:/home/agent # identities, configs, sessions
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  # Web search sidecars (default on via COMPOSE_PROFILES=searxng in .env).
+  # No host ports: reachable only on devagentdock_default as searxng:8080.
+  valkey:
+    image: valkey/valkey:${VALKEY_VERSION:-latest}
+    container_name: devagentdock-valkey
+    profiles: ["searxng"]
+    restart: unless-stopped
+    command: valkey-server --appendonly yes
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  searxng:
+    image: searxng/searxng:${SEARXNG_VERSION:-latest}
+    container_name: devagentdock-searxng
+    profiles: ["searxng"]
+    restart: unless-stopped
+    depends_on:
+      valkey:
+        condition: service_healthy
+    environment:
+      # Consumed by the SearXNG settings loader ("overwritten by
+      # ${SEARXNG_SECRET}" in upstream settings); never commit a real value.
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-}
+      SEARXNG_VALKEY_URL: valkey://valkey:6379/0
+    volumes:
+      - ./config/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  # One-shot: after the stack is up, exec `tailscale serve` into the external
+  # host-networked Tailscale container for each enabled software's port.
+  # Opt-in via COMPOSE_PROFILES (add `tailscale`). Fails soft: WARN + exit 0.
+  tailscale-serve:
+    image: docker:cli
+    container_name: devagentdock-tailscale-serve
+    profiles: ["tailscale"]
+    restart: "no"
+    depends_on:
+      - devagentdock
+    environment:
+      ENABLE_OPENCODE: ${ENABLE_OPENCODE:-true}
+      ENABLE_DSH: ${ENABLE_DSH:-false}
+      ENABLE_CODE_SERVER: ${ENABLE_CODE_SERVER:-false}
+      DSH_PORT: ${DSH_PORT:-8700}
+      OPENCODE_PORT: ${OPENCODE_PORT:-8760}
+      CODE_SERVER_PORT: ${CODE_SERVER_PORT:-8765}
+      TAILSCALE_CONTAINER_NAME: ${TAILSCALE_CONTAINER_NAME:-tailscale}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./scripts/tailscale-serve:/tailscale-serve:ro
+    entrypoint: ["/bin/sh", "/tailscale-serve"]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  devagentdock_home:
+    name: devagentdock_home
+  valkey_data:
+    name: devagentdock_valkey_data
+
+networks:
+  default:
+    name: devagentdock_default

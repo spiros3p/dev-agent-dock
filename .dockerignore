@@ -1,0 +1,7 @@
+.env
+secrets
+workspace
+__pycache__
+*.pyc
+.git
+.DS_Store

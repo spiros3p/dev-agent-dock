@@ -1,0 +1,74 @@
+#!/bin/sh
+# Exposes enabled DevAgentDock UIs on Tailscale Serve HTTPS.
+# Runs once per `docker compose up` (profile `tailscale`) inside the
+# docker:cli helper container, never inside the agent container: the docker
+# socket stays out of the container the agents can reach.
+# Assumes the Tailscale container runs host-networked (its own instance or
+# host-managed docker), so a bare port target resolves to host loopback --
+# compose publishes a 127.0.0.1 mirror of every port for exactly this.
+# Runs LAST (after the main stack is up) and fails gracefully: every
+# failure is a WARN line, exit is always 0, the main stack is unaffected.
+# Fixed commands only, no user input. Never prints secrets.
+set -u
+
+TS_CONTAINER="${TAILSCALE_CONTAINER_NAME:-${TAILSCALE_CONTAINER:-tailscale}}"
+MAIN_CONTAINER="${MAIN_CONTAINER_NAME:-devagentdock}"
+DSH_PORT="${DSH_PORT:-8700}"
+OPENCODE_PORT="${OPENCODE_PORT:-8760}"
+CODE_SERVER_PORT="${CODE_SERVER_PORT:-8765}"
+# Test knobs, not operator settings: shrink the wait in offline tests.
+WAIT_TRIES="${WAIT_TRIES:-30}"
+WAIT_SLEEP="${WAIT_SLEEP:-2}"
+
+normalize_bool() {
+    v=$(printf '%s' "${1:-}" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+    case "$v" in
+        true|1|yes|on) printf 'true' ;;
+        *) printf 'false' ;;
+    esac
+}
+
+running() {
+    [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null || echo false)" = "true" ]
+}
+
+# Wait (bounded) for both containers to be running. Serve happens after
+# this, so ports are already published by compose.
+i=0
+while [ "$i" -lt "$WAIT_TRIES" ]; do
+    if running "$TS_CONTAINER" && running "$MAIN_CONTAINER"; then
+        break
+    fi
+    i=$((i + 1))
+    sleep "$WAIT_SLEEP"
+done
+
+if ! running "$TS_CONTAINER"; then
+    echo "WARN: tailscale container '$TS_CONTAINER' not running; skipping Tailscale Serve" >&2
+    echo "WARN: start the Tailscale container (host network) or run the serve commands on the host manually" >&2
+    exit 0
+fi
+if ! running "$MAIN_CONTAINER"; then
+    echo "WARN: main container '$MAIN_CONTAINER' not running; skipping Tailscale Serve" >&2
+    exit 0
+fi
+
+serve_one() {
+    port="$1"
+    echo "tailscale serve --https=$port $port (via container $TS_CONTAINER)"
+    if docker exec "$TS_CONTAINER" tailscale serve --bg --https="$port" "$port" >/dev/null 2>&1; then
+        echo "ok: https://<tailnet-host>:$port -> localhost:$port"
+    else
+        echo "WARN: tailscale serve failed for port $port (non-fatal)" >&2
+    fi
+}
+
+[ "$(normalize_bool "${ENABLE_OPENCODE:-true}")" = "true" ] && serve_one "$OPENCODE_PORT"
+[ "$(normalize_bool "${ENABLE_DSH:-false}")" = "true" ] && serve_one "$DSH_PORT"
+[ "$(normalize_bool "${ENABLE_CODE_SERVER:-false}")" = "true" ] && serve_one "$CODE_SERVER_PORT"
+
+docker exec "$TS_CONTAINER" tailscale serve status >/dev/null 2>&1 \
+    || echo "WARN: tailscale serve status failed (non-fatal)" >&2
+
+echo "tailscale serve: done (failures above are WARN only, main stack unaffected)"
+exit 0
