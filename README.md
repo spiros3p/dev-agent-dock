@@ -116,11 +116,13 @@ docker exec -u agent devagentdock gh auth status
 ## Versions
 
 All software versions live in `.env` (`OPENCODE_VERSION`,
-`CODE_SERVER_VERSION`, `GH_VERSION`, `DSH_VERSION` — `latest` by default,
-pin there to freeze — `BASE_IMAGE`, `SEARXNG_VERSION`, `VALKEY_VERSION`,
-`MCP_SEARXNG_VERSION`). Compose carries the same values as build-arg
-defaults, so deleting a line still builds the known version. Bump, then
-`docker compose up -d --build`. No SHA pinning to maintain.
+`CODE_SERVER_VERSION`, `GH_VERSION`, `DSH_VERSION`, `BASE_IMAGE`,
+`SEARXNG_VERSION`, `VALKEY_VERSION`, `MCP_SEARXNG_VERSION`), pinned to
+specific versions. Compose carries the same values as build-arg defaults,
+so deleting a line still builds the known version. Bump a pin, then
+`docker compose up -d --build`. No SHA pinning to maintain. (Deliberately
+not `latest`: Docker caches the install layer, so `latest` would silently
+stay at the first build's version.)
 
 ## Tailscale Serve (optional)
 
@@ -156,9 +158,12 @@ proxy) in front.
   every boot. Live fix: `docker exec devagentdock bash -c 'chown -R agent:agent /home/agent && chmod -R u+rwX,go-rwx /home/agent'` (also satisfies dsh's `0600` credential-file check).
 - **Repo ownership:** files cloned on the host as a different uid —
   `docker exec devagentdock sudo chown -R 1000:1000 /workspace/<repo>`.
-- **Boot refuses to start:** read the `[entrypoint]` lines in
-  `docker logs devagentdock` — all-off flags and missing/placeholder
-  passwords for enabled tools are named explicitly.
+- **Boot refuses to start / container in a restart loop:** with
+  `restart: unless-stopped`, an entrypoint refusal (all agents disabled,
+  missing/placeholder password for an enabled tool) shows as endless
+  restarts. Read the `[entrypoint]` lines in `docker logs devagentdock` —
+  the exact gate that failed is named there. Fix `.env`, then
+  `docker compose up -d`.
 - **No web-search tools in an agent:** check for the
   `[entrypoint] web search:` line; seeds are once-only — delete
   `~/.dsh/cordis.patch.yml` / the seeded `opencode.json` key and restart.
@@ -176,4 +181,8 @@ docs/CALLING.md          gateway API contract for callers
 .env.example             every knob, annotated
 ```
 
-Tests (no daemon/network needed): `bash scripts/test-*.sh` in `scripts/`.
+Tests (no daemon needed; compose test needs the docker CLI only):
+
+```bash
+for t in scripts/test-*.sh; do bash "$t"; done
+```

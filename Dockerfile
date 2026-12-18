@@ -56,9 +56,10 @@ RUN GH_ARCH="$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')" \
 
 # V2 CLI lives in @opencode/cli. The legacy `opencode-ai` npm package stops at
 # 1.19.6 and cannot reach the Go provider API (stable x-opencode-session header).
-# DSH_VERSION defaults to latest on purpose (.env); pin a version there to freeze.
+# DSH_VERSION is pinned (in .env, mirrored here): a cached `latest` layer
+# would otherwise never refresh on rebuild. Bump deliberately in .env.
 ARG OPENCODE_VERSION=2.5.1
-ARG DSH_VERSION=latest
+ARG DSH_VERSION=0.3.0-rc.4
 ARG MCP_SEARXNG_VERSION=2
 RUN npm install -g --no-fund --no-audit pnpm \
      "@deepseek-ai/dsh@${DSH_VERSION}" "@opencode/cli@${OPENCODE_VERSION}" \

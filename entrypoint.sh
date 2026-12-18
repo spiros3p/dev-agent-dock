@@ -2,8 +2,9 @@
 # DevAgentDock entrypoint: validate toggles/secrets, fix home volume, seed
 # configs, start supervisord. Which agents run is decided here (.env ENABLE_*
 # flags normalized to true/false for supervisord autostart).
-# Pure helpers are unit-testable: sourcing this file defines functions only;
-# main() runs only when executed directly (scripts/test-entrypoint.sh).
+# Pure helpers and configure_env() are unit-testable: sourcing this file
+# defines functions only; main() runs only when executed directly
+# (scripts/test-entrypoint.sh).
 set -euo pipefail
 H=/home/agent
 log() { printf '[entrypoint] %s\n' "$*"; }
@@ -56,9 +57,11 @@ check_password() {
   return 0
 }
 
-main() {
-  local DSH_DIR="${DSH_HOME:-$H/.dsh}"
-
+# All environment decisions, in order, with no filesystem side effects:
+# unset empties, normalize toggles, all-off/password gates, gh token
+# resolution, SearXNG URL export. Exits non-zero (in main's shell) when a
+# gate fails; logs progress lines via log().
+configure_env() {
   # Empty env vars must look unset to the apps (env_file passes KEY= through).
   local v
   for v in OPENCODE_PASSWORD OPENCODE_SERVER_PASSWORD DEEPSEEK_API_KEY GEMINI_API_KEY \
@@ -115,9 +118,18 @@ main() {
   else
     log "web search: SearXNG disabled (no SEARXNG_URL, no searxng profile)"
   fi
+  if profile_has searxng "${COMPOSE_PROFILES:-}" && [ -z "${SEARXNG_SECRET:-}" ]; then
+    log "WARN: SEARXNG_SECRET is empty; sidecar falls back to the upstream default key. Set a long random value in .env."
+  fi
 
   # dsh trusts ${BIND_IP}:${DSH_PORT}; keep the fallback in sync with compose.
   export DSH_PORT="${DSH_PORT:-8700}"
+}
+
+main() {
+  local DSH_DIR="${DSH_HOME:-$H/.dsh}"
+
+  configure_env
 
   # Default-model provider check (runner behavior): warn, never block boot.
   local MODEL_CHECK_OUT
@@ -176,6 +188,8 @@ main() {
         env:
           SEARXNG_URL: !!js process.env.SEARXNG_URL
 EOF
+      chown agent:agent "$DSH_DIR/cordis.patch.yml"
+      chmod 600 "$DSH_DIR/cordis.patch.yml"
       log "seeded $DSH_DIR/cordis.patch.yml (delete it to re-seed)"
     fi
   fi
@@ -202,9 +216,12 @@ EOF
     [ -n "$OC_OUT" ] && log "opencode config: $OC_OUT"
   fi
 
-  # Home volume final pass: kills EACCES crash loops, satisfies secret checks.
-  chown -R agent:agent "$H"
-  chmod -R u+rwX,go-rwx "$H"
+  # Targeted fixes only (no second recursive pass): helpers above ran as
+  # agent via runuser and install -d set owners; the one root-created file
+  # (cordis.patch.yml) was chowned at seed time. Config may hold inline
+  # provider keys, so keep it owner-only; dsh demands the same for its
+  # credentials file.
+  [ -f "$OC_CFG" ] && chmod 600 "$OC_CFG"
   if [ -f "$DSH_DIR/.credentials.yaml" ]; then
     chown agent:agent "$DSH_DIR/.credentials.yaml"
     chmod 600 "$DSH_DIR/.credentials.yaml"

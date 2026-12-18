@@ -148,6 +148,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(404, {"_tag": "SessionNotFoundError",
                                      "message": f"Session not found: {session_id}"})
                 return
+            if st >= 500:
+                # Upstream is broken, not busy: fail fast instead of polling
+                # for the full wait budget and then falsely reporting settled.
+                log(f"wait {session_id}: upstream returned {st}")
+                self.send_json(502, {"_tag": "BadGatewayError",
+                                     "message": f"opencode server returned {st}"})
+                return
             if st == 200:
                 try:
                     if settled(json.loads(data.decode() or "{}")):

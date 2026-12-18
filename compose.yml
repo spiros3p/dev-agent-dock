@@ -13,7 +13,7 @@ services:
         OPENCODE_VERSION: ${OPENCODE_VERSION:-2.5.1}
         CODE_SERVER_VERSION: ${CODE_SERVER_VERSION:-4.150.0}
         GH_VERSION: ${GH_VERSION:-2.107.0}
-        DSH_VERSION: ${DSH_VERSION:-latest}
+        DSH_VERSION: ${DSH_VERSION:-0.3.0-rc.4}
         MCP_SEARXNG_VERSION: ${MCP_SEARXNG_VERSION:-2}
     image: devagentdock:latest
     container_name: devagentdock
@@ -33,7 +33,9 @@ services:
       GITHUB_TOKEN: ""
       # Passing the resolved toggles/profiles explicitly keeps one source of
       # truth whether they came from .env or the shell environment.
-      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-searxng}
+      # No default here on purpose: compose profile selection has no default
+      # either, so unset/empty must agree (no seeding for inactive sidecars).
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES-}
       ENABLE_OPENCODE: ${ENABLE_OPENCODE:-true}
       ENABLE_DSH: ${ENABLE_DSH:-false}
       ENABLE_CODE_SERVER: ${ENABLE_CODE_SERVER:-false}
@@ -60,7 +62,7 @@ services:
   # Web search sidecars (default on via COMPOSE_PROFILES=searxng in .env).
   # No host ports: reachable only on devagentdock_default as searxng:8080.
   valkey:
-    image: valkey/valkey:${VALKEY_VERSION:-latest}
+    image: valkey/valkey:${VALKEY_VERSION:-9.2.2}
     container_name: devagentdock-valkey
     profiles: ["searxng"]
     restart: unless-stopped
@@ -77,7 +79,7 @@ services:
       options: { max-size: 10m, max-file: "3" }
 
   searxng:
-    image: searxng/searxng:${SEARXNG_VERSION:-latest}
+    image: searxng/searxng:${SEARXNG_VERSION:-2026.12.18-f1f69fe65}
     container_name: devagentdock-searxng
     profiles: ["searxng"]
     restart: unless-stopped

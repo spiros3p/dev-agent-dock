@@ -69,4 +69,44 @@ run_case '' 'profile_has searxng "searxng2"' && fail "searxng2 must not match se
 run_case '' 'profile_has searxng ""' && fail "empty profile list must not match"
 run_case '' 'profile_has tailscale "searxng"' && fail "absent token must not match"
 
+# --- configure_env wiring (the decision block main() actually runs) ---
+# defaults: opencode on with password set passes and exports normalized flags
+out="$(run_case 'OPENCODE_PASSWORD=pw12345' 'configure_env >/dev/null 2>&1; printf "%s %s %s" "$ENABLE_OPENCODE" "$ENABLE_DSH" "$ENABLE_CODE_SERVER"')" \
+  || fail "configure_env must pass with defaults + password"
+[ "$out" = "true false false" ] || fail "configure_env defaults wrong: $out"
+
+# all-off gate wired: every flag false must fail even with passwords set
+run_case 'OPENCODE_PASSWORD=pw12345 CODE_SERVER_PASSWORD=pw12345 ENABLE_OPENCODE=false ENABLE_DSH=false ENABLE_CODE_SERVER=false' \
+  'configure_env >/dev/null 2>&1' && fail "configure_env must fail when all agents are off"
+
+# password gates wired per enabled tool only
+run_case 'ENABLE_OPENCODE=true' 'configure_env >/dev/null 2>&1' \
+  && fail "configure_env must fail: opencode on, password empty"
+run_case 'ENABLE_OPENCODE=false ENABLE_DSH=true' 'configure_env >/dev/null 2>&1' \
+  || fail "configure_env must pass: only dsh on, no passwords needed"
+run_case 'ENABLE_OPENCODE=false ENABLE_CODE_SERVER=true' 'configure_env >/dev/null 2>&1' \
+  && fail "configure_env must fail: code-server on, password empty"
+run_case 'ENABLE_OPENCODE=false ENABLE_CODE_SERVER=true CODE_SERVER_PASSWORD=pw12345' \
+  'configure_env >/dev/null 2>&1' || fail "configure_env must pass: code-server on with password"
+
+# gh token wiring: GITHUB_TOKEN converts to GH_TOKEN and is then unset
+out="$(run_case 'ENABLE_OPENCODE=false ENABLE_DSH=true GITHUB_TOKEN=tok123' \
+  'configure_env >/dev/null 2>&1; printf "%s|%s" "${GH_TOKEN:-}" "${GITHUB_TOKEN:-unset}"')" \
+  || fail "configure_env must pass with GITHUB_TOKEN only"
+[ "$out" = "tok123|unset" ] || fail "GITHUB_TOKEN must convert to GH_TOKEN then unset, got: $out"
+
+# searxng profile wiring (finding: unset/empty profile = no seeding)
+out="$(run_case 'OPENCODE_PASSWORD=pw12345 COMPOSE_PROFILES=searxng' \
+  'configure_env >/dev/null 2>&1; printf "%s" "${SEARXNG_URL:-}"')" \
+  || fail "configure_env must pass with searxng profile"
+[ "$out" = "http://searxng:8080" ] || fail "searxng profile must export internal URL, got: $out"
+out="$(run_case 'OPENCODE_PASSWORD=pw12345' \
+  'configure_env >/dev/null 2>&1; printf "%s" "${SEARXNG_URL:-}"')" \
+  || fail "configure_env must pass with no profile"
+[ "$out" = "" ] || fail "no profile must leave SEARXNG_URL empty, got: $out"
+out="$(run_case 'OPENCODE_PASSWORD=pw12345 COMPOSE_PROFILES= SEARXNG_URL=http://external:9000' \
+  'configure_env >/dev/null 2>&1; printf "%s" "${SEARXNG_URL:-}"')" \
+  || fail "configure_env must pass with external SEARXNG_URL"
+[ "$out" = "http://external:9000" ] || fail "external SEARXNG_URL must win, got: $out"
+
 echo "entrypoint tests passed"

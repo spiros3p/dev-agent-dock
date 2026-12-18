@@ -55,6 +55,8 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith('/api/session/missing/message'):
             return self._send(404, {'_tag': 'SessionNotFoundError'})
         if self.path.startswith('/api/session/') and self.path.endswith('/message?order=desc&limit=10'):
+            if mode() == 'error500':
+                return self._send(500, {'error': 'boom'})
             if mode() == 'toolcalls':
                 return self._send(200, {'data': [{'type': 'assistant', 'finish': 'tool-calls', 'time': {'completed': 1}}, {'type': 'user'}]})
             if mode() == 'settled':
@@ -155,5 +157,14 @@ CODE=$(cat "$T/tool.code")
 [ "$CODE" = "204" ] || fail "expected 204 after settle, got $CODE"
 ELAPSED=$(( $(date +%s) - START ))
 [ "$ELAPSED" -ge 3 ] || fail "wait released too early: ${ELAPSED}s"
+
+# 10. upstream 500 during wait -> fast 502, never a full-budget poll + false 204
+echo -n error500 > "$MODE_FILE"
+START=$(date +%s)
+CODE=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -u opencode:test-secret-123 "$GW/api/session/ses_err/wait")
+[ "$CODE" = "502" ] || fail "expected 502 for upstream-500 wait, got $CODE"
+ELAPSED=$(( $(date +%s) - START ))
+[ "$ELAPSED" -lt 5 ] || fail "upstream-500 wait took ${ELAPSED}s; it must fail fast, not poll"
+echo -n settled > "$MODE_FILE"
 
 echo "opencode-gateway tests passed"
