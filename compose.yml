@@ -1,4 +1,4 @@
-# DevAgentDock -- single compose file for the whole stack.
+# dev-agent-dock -- single compose file for the whole stack.
 # Conditionals: ENABLE_* (.env) switch agents inside the main container via
 # entrypoint/supervisord; COMPOSE_PROFILES (.env) switch the sidecar/helper
 # services below. Plain command: docker compose up -d --build

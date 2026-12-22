@@ -1,5 +1,5 @@
 #!/bin/sh
-# Exposes enabled DevAgentDock UIs on Tailscale Serve HTTPS.
+# Exposes enabled dev-agent-dock UIs on Tailscale Serve HTTPS.
 # Runs once per `docker compose up` (profile `tailscale`) inside the
 # docker:cli helper container, never inside the agent container: the docker
 # socket stays out of the container the agents can reach.

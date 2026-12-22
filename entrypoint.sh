@@ -1,5 +1,5 @@
 #!/bin/bash
-# DevAgentDock entrypoint: validate toggles/secrets, fix home volume, seed
+# dev-agent-dock entrypoint: validate toggles/secrets, fix home volume, seed
 # configs, start supervisord. Which agents run is decided here (.env ENABLE_*
 # flags normalized to true/false for supervisord autostart).
 # Pure helpers and configure_env() are unit-testable: sourcing this file

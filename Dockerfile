@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# DevAgentDock: dsh + opencode (behind gateway) + code-server in one container.
+# dev-agent-dock: dsh + opencode (behind gateway) + code-server in one container.
 # Which agents run is decided at boot by ENABLE_* in .env (entrypoint +
 # supervisord autostart). Versions come from .env via compose build args.
 ARG BASE_IMAGE=node:26-bookworm-slim

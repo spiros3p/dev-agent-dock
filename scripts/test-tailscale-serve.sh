@@ -77,7 +77,7 @@ WAIT_TRIES=1 WAIT_SLEEP=0 "$HERE/tailscale-serve" >/dev/null
 grep -q "network connect" "$FAKE_DOCKER_LOG" && fail "network attach must not happen"
 grep -q "http://" "$FAKE_DOCKER_LOG" && fail "URL serve target must not be used"
 
-# 6. port defaults are the DevAgentDock ones in every file that names them,
+# 6. port defaults are the dev-agent-dock ones in every file that names them,
 #    and no predecessor host-port defaults survive in config/code files
 for f in "$REPO/.env.example" "$REPO/compose.yml" "$REPO/scripts/tailscale-serve"; do
   grep -q "8760" "$f" || fail "$f lost the 8760 default"

@@ -1,4 +1,4 @@
-# DevAgentDock
+# dev-agent-dock
 
 One Docker container with the AI coding agents you enable, plus built-in web
 search — project-agnostic, no project baked in. Clone your project on the
