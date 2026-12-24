@@ -186,3 +186,7 @@ Tests (no daemon needed; compose test needs the docker CLI only):
 ```bash
 for t in scripts/test-*.sh; do bash "$t"; done
 ```
+
+## License
+
+MITNC-1.0 (MIT + NO CLAUDE: MIT terms for everyone except Anthropic, PBC and affiliates) — see `LICENSE`.
